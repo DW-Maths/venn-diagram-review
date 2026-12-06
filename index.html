@@ -219,6 +219,12 @@ table.res td.pc{font-weight:600;border-left:2px solid var(--surface)}
 table.res td.name{font-weight:600;min-width:120px;max-width:220px;overflow-wrap:break-word}
 #teacher.wrap{max-width:1180px}
 table.res td:last-child,table.res th:last-child{white-space:nowrap}
+table.res th .sortbtn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:4px;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;border-radius:6px;padding:2px 4px;margin:-2px -4px}
+table.res th.pc .sortbtn{justify-content:center}
+table.res th .sortbtn:hover{color:var(--ink);background:var(--paper)}
+table.res th .sortbtn:focus-visible{outline:2px solid var(--accent, #2563eb);outline-offset:1px}
+table.res th .arrow{opacity:.35;font-size:.9em;letter-spacing:0}
+table.res th .arrow.on{opacity:1;color:var(--ink)}
 td.pc.g{background:var(--band-g);color:var(--band-g-ink)}
 td.pc.o{background:var(--band-o);color:var(--band-o-ink)}
 td.pc.r{background:var(--band-r);color:var(--band-r-ink)}
@@ -241,6 +247,7 @@ td.status.fin{color:var(--ok);font-weight:600}
   table.res th,table.res td{padding:5px 5px}
   table.res th.pc,table.res td.pc{min-width:0}
   table.res th{color:#333}
+  table.res th .arrow{display:none}
   table.res th,table.res td{border-bottom:1px solid #bbb}
   table.res td.pc{-webkit-print-color-adjust:exact;print-color-adjust:exact;border-left:2px solid #fff}
   td.pc.g{background:#b7e1cd!important;color:#0f3d23}
@@ -273,7 +280,7 @@ td.status.fin{color:var(--ok);font-weight:600}
       <form class="form" id="nameForm" autocomplete="off">
         <div class="field"><label for="fn">First name</label><input id="fn" required maxlength="40"></div>
         <div class="class-tag" id="classTag" hidden>Class: <span id="classShow"></span></div>
-        <div class="field" id="classField" hidden><label for="cl">Class</label><input id="cl" maxlength="20" placeholder="e.g. 9.1"></div>
+        <div class="field" id="classField" hidden><label for="cl">Class</label><input id="cl" maxlength="20" placeholder="Year.Class (e.g. 9.1)"></div>
       </form>
       <ul class="parts-list">
         <li>Shade Venn diagrams from set notation</li>
@@ -428,7 +435,7 @@ td.status.fin{color:var(--ok);font-weight:600}
     <div class="panel">
       <div class="panel-head"><h2>Start a class</h2><p class="muted">Type your class, then press Start.</p></div>
       <form class="form" id="tForm" autocomplete="off">
-        <div class="field"><label for="tcl">Class</label><input id="tcl" maxlength="20" placeholder="e.g. 9.1"></div>
+        <div class="field"><label for="tcl">Class</label><input id="tcl" maxlength="20" placeholder="Year.Class (e.g. 9.1)"></div>
       </form>
       <p class="muted">Results are saved in this browser only. Nothing is stored online.</p>
       <div class="nav"><span></span><button class="btn primary" id="tStart" disabled>Start</button></div>
@@ -656,12 +663,50 @@ function onStudentData(conn, d) {
   try { conn.send({ type: "ack", id: d.id, seq: d.seq }); } catch (e) {}
 }
 
+// Sortable columns: 0 Name, 1-6 parts, 7 Overall, 8 Status, 9 Submitted.
+// First click ascending, next click descending, and so on. Blanks always go to the bottom.
+function sortKey(r, col) {
+  if (col === 0) return r.name.toLowerCase();
+  if (col >= 1 && col <= 6) return pctNum(r.parts[col - 1]);
+  if (col === 7) return pctNum(r.overall);
+  if (col === 8) return r.finished ? 1 : 0;
+  if (col === 9) return r.submittedAt || null;
+  return null;
+}
+function sortedRows() {
+  const rows = Object.values(TS.rows).sort((a, b) => a.joined - b.joined);
+  const s = TS.sort;
+  if (!s || typeof s.col !== "number") return rows;
+  const dir = s.dir === "desc" ? -1 : 1;
+  return rows.map((r, i) => ({ r, i, k: sortKey(r, s.col) })).sort((a, b) => {
+    const an = a.k === null || a.k === undefined, bn = b.k === null || b.k === undefined;
+    if (an || bn) return an && bn ? a.i - b.i : an ? 1 : -1;
+    const c = typeof a.k === "string" ? a.k.localeCompare(b.k) : a.k - b.k;
+    return c ? c * dir : a.i - b.i;
+  }).map(x => x.r);
+}
+function sortBy(col) {
+  const s = TS.sort;
+  TS.sort = { col, dir: s && s.col === col && s.dir === "asc" ? "desc" : "asc" };
+  saveTS(); renderTable();
+  const b = document.querySelector('#resTable th button[data-col="' + col + '"]'); if (b) b.focus();
+}
+function sortTh(label, col, cls) {
+  const s = TS.sort, on = s && s.col === col;
+  const btn = el("button", { type: "button", class: "sortbtn", "data-col": String(col), title: "Sort by " + label }, [
+    el("span", { text: label }), el("span", { class: "arrow" + (on ? " on" : ""), "aria-hidden": "true", text: on ? (s.dir === "desc" ? "▼" : "▲") : "↕" })]);
+  btn.addEventListener("click", () => sortBy(col));
+  const th = el("th", cls ? { class: cls } : {}, [btn]);
+  th.setAttribute("aria-sort", on ? (s.dir === "desc" ? "descending" : "ascending") : "none");
+  return th;
+}
+
 function renderTable() {
   const t = $("resTable"); t.replaceChildren();
-  const rows = Object.values(TS.rows).sort((a, b) => a.joined - b.joined);
-  const head = el("tr", {}, [el("th", { text: "Name" })]);
-  PART_NAMES.forEach((n, i) => head.appendChild(el("th", { class: "pc", text: "P" + (i + 1) + " " + n })));
-  head.append(el("th", { class: "pc", text: "Overall" }), el("th", { text: "Status" }), el("th", { text: "Submitted" }));
+  const rows = sortedRows();
+  const head = el("tr", {}, [sortTh("Name", 0)]);
+  PART_NAMES.forEach((n, i) => head.appendChild(sortTh("P" + (i + 1) + " " + n, i + 1, "pc")));
+  head.append(sortTh("Overall", 7, "pc"), sortTh("Status", 8), sortTh("Submitted", 9));
   t.appendChild(el("thead", {}, [head]));
   const body = el("tbody");
   rows.forEach(r => {
@@ -680,7 +725,7 @@ function renderTable() {
 }
 
 $("dlBtn").addEventListener("click", () => {
-  const rows = Object.values(TS.rows).sort((a, b) => a.joined - b.joined);
+  const rows = sortedRows();
   const q = v => '"' + String(v).replace(/"/g, '""') + '"';
   const header = ["Name", "Class"].concat(PART_NAMES.map((n, i) => "Part " + (i + 1) + " " + n + " (%)"), ["Overall (%)", "Status", "Time submitted"]);
   const lines = [header.map(q).join(",")];
