@@ -437,7 +437,8 @@ td.status.fin{color:var(--ok);font-weight:600}
       <form class="form" id="tForm" autocomplete="off">
         <div class="field"><label for="tcl">Class</label><input id="tcl" maxlength="20" placeholder="Year.Class (e.g. 9.1)"></div>
       </form>
-      <p class="muted">Results are saved in this browser only. Nothing is stored online.</p>
+      <p class="muted">Results are kept only while this task is running and are removed when you press <strong>Clear</strong>, or automatically after 12 hours. Nothing is stored online.</p>
+      <p class="muted" id="expiredMsg" role="status" hidden>The last class's results were removed automatically after 12 hours.</p>
       <div class="nav"><span></span><button class="btn primary" id="tStart" disabled>Start</button></div>
     </div>
   </section>
@@ -497,6 +498,28 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
+// Results are only kept while a task is running: removed on Clear, or automatically 12 hours after the class started.
+const KEEP_MS = 12 * 60 * 60 * 1000;
+function purgeExpired() {
+  let removedCurrent = false;
+  try {
+    const now = Date.now(), cur = store.get(TASK_SLUG + ":current-room");
+    Object.keys(localStorage).forEach(k => {
+      if (k.startsWith(TASK_SLUG + ":room:")) {
+        const v = store.get(k);
+        if (!v || typeof v.created !== "number" || now - v.created > KEEP_MS) {
+          localStorage.removeItem(k);
+          if (v && v.room === cur) removedCurrent = true;
+        }
+      } else if (k.startsWith(TASK_SLUG + ":outbox:")) {
+        const v = store.get(k);
+        if (!v || typeof v.savedAt !== "number" || now - v.savedAt > KEEP_MS) localStorage.removeItem(k);
+      }
+    });
+    if (cur && !store.get(TASK_SLUG + ":room:" + cur)) localStorage.removeItem(TASK_SLUG + ":current-room");
+  } catch (e) {}
+  return removedCurrent;
+}
 // Connection settings. The default uses the free PeerJS service, which only introduces browsers to each other.
 function peerOptions() { return { debug: 0 }; }
 const liveLibReady = () => typeof window.Peer === "function";
@@ -562,6 +585,8 @@ function studentLink() {
 
 function teacherInit() {
   $("teacher").hidden = false;
+  if (purgeExpired()) $("expiredMsg").hidden = false;
+  setInterval(() => { if (TS && typeof TS.created === "number" && Date.now() - TS.created > KEEP_MS) { endClass(); $("expiredMsg").hidden = false; } }, 60 * 1000);
   const cur = store.get(CUR_KEY);
   const saved = cur ? store.get(roomKey(cur)) : null;
   if (saved && saved.room && saved.rows) { TS = saved; showLive(); } else showSetup();
@@ -576,6 +601,7 @@ $("tStart").addEventListener("click", () => {
   const cls = $("tcl").value.trim().slice(0, 20);
   if (!cls) return;
   TS = { room: newRoomCode(), cls, created: Date.now(), rows: {} };
+  $("expiredMsg").hidden = true;
   saveTS(); showLive();
 });
 function showLive() {
@@ -743,14 +769,15 @@ $("dlBtn").addEventListener("click", () => {
 $("printBtn").addEventListener("click", () => window.print());
 $("clearBtn").addEventListener("click", () => { $("clearConfirm").hidden = false; $("clearYes").focus(); });
 $("clearNo").addEventListener("click", () => { $("clearConfirm").hidden = true; });
-$("clearYes").addEventListener("click", () => {
+$("clearYes").addEventListener("click", () => { endClass(); });
+function endClass() {
   $("clearConfirm").hidden = true;
   clearTimeout(tTimer);
   if (tPeer) { try { tPeer.destroy(); } catch (e) {} tPeer = null; }
   if (TS) store.del(roomKey(TS.room));
   store.del(CUR_KEY); TS = null;
   showSetup();
-});
+}
 
 /* =====================================================================
    STUDENT PAGE (the task)
@@ -1336,6 +1363,7 @@ function allSent() { const o = store.get(OUTBOX); return !o || o.acked; }
 function sendLive() {
   if (MODE !== "student") return;
   const payload = progressPayload();
+  payload.savedAt = Date.now();
   store.set(OUTBOX, payload);
   outboxMem = payload;
   flushOutbox();
@@ -1426,6 +1454,7 @@ if (MODE === "teacher") {
   if (LINK_CLASS) { $("classTag").hidden = false; $("classShow").textContent = LINK_CLASS; }
   else { $("classField").hidden = false; $("cl").required = true; }
   // A result from an earlier visit that never reached the teacher is sent now.
+  purgeExpired();
   const leftover = store.get(OUTBOX);
   if (leftover && !leftover.acked) { outboxMem = leftover; ensureConnection(); }
 }
