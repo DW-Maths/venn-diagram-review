@@ -56,7 +56,7 @@ p{margin:0}
 .timer.over{color:var(--warn)}
 .tr-end{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
 .btn.end-btn{padding:8px 14px;font-size:.88rem;border-radius:10px;min-height:44px;line-height:1.2}
-.end-confirm{max-width:880px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px));display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--line)}
+.end-confirm{max-width:1240px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px));display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--line)}
 .end-confirm p{margin:0}
 .end-btns{display:flex;gap:10px}
 .end-btns .btn{min-height:44px;padding:8px 18px}
@@ -280,6 +280,51 @@ td.pc.nd{color:var(--muted);font-style:italic;font-size:.9em}
   td.pc.g{background:#b7e1cd!important;color:#0f3d23}
   td.pc.o{background:#fcd9a8!important;color:#5a3300}
   td.pc.r{background:#f4c7c3!important;color:#5c1612}
+}
+/* ---------- Student top banner ----------
+   Laptop: one row (name · class, status, part circles, timer, End my task at the far right).
+   Phone: two compact rows. */
+.live-stat .ls-short{display:none}
+@media (min-width:561px) and (min-height:501px){
+  .top .bar{max-width:1240px;flex-wrap:nowrap;gap:12px}
+  .who{flex:0 1 auto}
+  .steps{flex-wrap:nowrap;flex:0 0 auto}
+  .live-stat{flex:0 0 auto}
+  .tr-end{flex-wrap:nowrap;flex:0 0 auto}
+  .btn.end-btn{white-space:nowrap}
+}
+/* narrower laptop: shrink slightly so it stays on one row (never shorten the wording) */
+@media (min-width:561px) and (max-width:1180px) and (min-height:501px){
+  .top .bar{gap:8px;padding-block:8px}
+  .who{font-size:.9rem}
+  .live-stat{font-size:.76rem;padding:3px 8px}
+  .steps{gap:4px}
+  .step{width:28px;height:28px;font-size:.8rem}
+  .timer{font-size:.85rem}
+  .tr-end{gap:8px}
+  .btn.end-btn{font-size:.8rem;padding:6px 10px;min-height:36px}
+}
+/* phone turned sideways: two compact rows */
+@media (max-height:500px) and (min-width:561px){
+  .top .bar{flex-wrap:wrap;row-gap:4px;padding-block:5px;gap:8px}
+  .steps{flex-wrap:nowrap}
+  .step{width:32px;height:32px}
+  .tr-end{flex-basis:100%;justify-content:flex-end;gap:10px}
+  .btn.end-btn{font-size:.78rem;padding:4px 10px;min-height:34px}
+  .timer{font-size:.85rem}
+}
+/* phone held upright: two compact rows; row 1 name, short status, circles; row 2 timer and End */
+@media (max-width:560px){
+  .top .bar{flex-wrap:wrap;gap:6px;row-gap:4px;padding-block:6px}
+  .who{flex:1 1 0;min-width:0;font-size:.88rem}
+  .live-stat{flex:0 0 auto;font-size:.72rem;padding:2px 7px;max-width:none}
+  .live-stat .ls-short{display:inline}
+  .live-stat .ls-long{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .steps{flex:0 0 auto;flex-wrap:nowrap;gap:4px}
+  .step{width:28px;height:28px;font-size:.8rem}
+  .tr-end{flex-basis:100%;width:auto;justify-content:space-between;gap:8px}
+  .timer{font-size:.82rem}
+  .btn.end-btn{font-size:.76rem;padding:4px 10px;min-height:34px}
 }
 </style>
 </head>
@@ -1503,8 +1548,11 @@ function updateSendStatus() {
   const o = currentOutbox();
   const sent = !o || o.acked;
   const pill = $("liveStat");
-  if (!liveLibReady()) { pill.className = "live-stat"; pill.textContent = "Can't reach your teacher's screen"; }
-  else { pill.className = "live-stat" + (sent ? " ok" : ""); pill.textContent = sent ? "Sent to your teacher ✓" : "Waiting for your teacher's screen…"; }
+  // Full wording, plus a short form that only shows on an upright phone (screen readers always get the full wording)
+  const say = (long, short, cls) => { pill.className = "live-stat" + cls; pill.replaceChildren(el("span", { class: "ls-long", text: long }), el("span", { class: "ls-short", "aria-hidden": "true", text: short })); };
+  if (!liveLibReady()) say("Can't reach your teacher's screen", "Not sent", "");
+  else if (sent) say("Sent to your teacher ✓", "✓ Sent", " ok");
+  else say("Waiting for your teacher's screen…", "Waiting…", "");
   if (submitted) {
     const s = $("saveStatus"); s.hidden = false;
     if (sent && liveLibReady()) { s.className = "save ok"; s.textContent = "Sent to your teacher ✓"; }
