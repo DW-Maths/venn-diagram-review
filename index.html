@@ -54,6 +54,21 @@ p{margin:0}
 .step.done{border-color:var(--accent);color:var(--accent)}
 .timer{font-variant-numeric:tabular-nums;font-weight:600;color:var(--muted);font-size:.95rem}
 .timer.over{color:var(--warn)}
+.tr-end{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.btn.end-btn{padding:8px 14px;font-size:.88rem;border-radius:10px;min-height:44px;line-height:1.2}
+.end-confirm{max-width:880px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px));display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--line)}
+.end-confirm p{margin:0}
+.end-btns{display:flex;gap:10px}
+.end-btns .btn{min-height:44px;padding:8px 18px}
+@media (max-width:560px){.who{flex:1 1 70px}.live-stat{min-width:0;max-width:62%;overflow:hidden;text-overflow:ellipsis}.tr-end{width:100%;justify-content:space-between}.btn.end-btn{font-size:.82rem;padding:6px 10px}}
+/* Phone held sideways: keep the sticky bar short so the task has room */
+@media (max-height:500px) and (min-width:561px){
+  .top .bar{padding-block:6px;row-gap:6px}
+  .steps{gap:4px}
+  .step{width:36px;height:36px}
+  .tr-end{gap:8px}
+  .btn.end-btn{font-size:.8rem;padding:6px 10px;min-height:40px}
+}
 
 /* panels */
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;display:grid;gap:22px}
@@ -210,7 +225,17 @@ table.scores tr.total td{border-bottom:0;border-top:2px solid var(--ink);font-fa
 .conn.wait .dot{background:var(--miss)}
 .conn.bad .dot{background:var(--bad)}
 .conn.bad{color:var(--bad)}
-.res-wrap{overflow-x:auto}
+.res-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+/* Name column stays in view while the results table scrolls sideways on a narrow screen */
+table.res th:first-child,table.res td.name{position:sticky;left:0;z-index:1;background:var(--surface);box-shadow:1px 0 0 var(--line)}
+/* Bigger tap targets on touch screens */
+@media (pointer:coarse){
+  .step{width:40px;height:40px;font-size:.95rem}
+  .small-btn{padding:9px 14px;min-height:40px}
+  .card-n{min-height:44px;padding:8px 14px}
+  .num{width:44px;height:44px}
+  #resTable thead th .sortbtn{min-height:40px;padding:8px 6px;margin:-8px -6px}
+}
 table.res{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.95rem}
 table.res th,table.res td{padding:8px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
 table.res th{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;line-height:1.25}
@@ -230,6 +255,8 @@ td.pc.o{background:var(--band-o);color:var(--band-o-ink)}
 td.pc.r{background:var(--band-r);color:var(--band-r-ink)}
 td.status{white-space:nowrap}
 td.status.fin{color:var(--ok);font-weight:600}
+td.status.ended{color:var(--warn);font-weight:600}
+td.pc.nd{color:var(--muted);font-style:italic;font-size:.9em}
 .empty{color:var(--muted);text-align:center;padding:26px 8px}
 .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .confirm{display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:var(--bad-soft);border:1px solid var(--bad);border-radius:12px;padding:10px 14px}
@@ -264,7 +291,14 @@ td.status.fin{color:var(--ok);font-weight:600}
     <div class="who" id="who"></div>
     <span class="live-stat" id="liveStat" role="status"></span>
     <nav class="steps" id="steps" aria-label="Parts"></nav>
-    <div class="timer" id="timer" aria-live="off">0:00</div>
+    <div class="tr-end">
+      <div class="timer" id="timer" aria-live="off">0:00</div>
+      <button class="btn end-btn" id="endBtn" type="button" hidden>End my task, and send my scores</button>
+    </div>
+  </div>
+  <div class="end-confirm" id="endConfirm" role="alertdialog" aria-labelledby="endQ" hidden>
+    <p id="endQ"><strong>Are you sure? You can't go back.</strong></p>
+    <div class="end-btns"><button class="btn" id="endNo" type="button">Keep going</button><button class="btn primary" id="endYes" type="button">Yes</button></div>
   </div>
 </header>
 
@@ -437,8 +471,8 @@ td.status.fin{color:var(--ok);font-weight:600}
       <form class="form" id="tForm" autocomplete="off">
         <div class="field"><label for="tcl">Class</label><input id="tcl" maxlength="20" placeholder="Year.Class (e.g. 9.1)"></div>
       </form>
-      <p class="muted">Results are kept only while this task is running and are removed when you press <strong>Clear</strong>, or automatically after 12 hours.<br>Nothing is stored online.</p>
-      <p class="muted" id="expiredMsg" role="status" hidden>The last class's results were removed automatically after 12 hours.</p>
+      <p class="muted">Results are kept only while this task is running and are removed when you press <strong>Clear</strong>, or automatically after 24 hours.<br>Nothing is stored online.</p>
+      <p class="muted" id="expiredMsg" role="status" hidden>The last class's results were removed automatically after 24 hours.</p>
       <div class="nav"><span></span><button class="btn primary" id="tStart" disabled>Start</button></div>
     </div>
   </section>
@@ -446,7 +480,7 @@ td.status.fin{color:var(--ok);font-weight:600}
   <section id="t-live" hidden style="display:grid;gap:18px">
     <div class="panel no-print">
       <div class="panel-head"><span class="eyebrow">Student link</span><h2 id="tLinkTitle">Share this link with your class</h2>
-        <p class="muted">Paste it into Teams, Connect or Classroom. Keep this tab open during the lesson.</p></div>
+        <p class="muted">Display this link or paste it into Teams, Connect or OneNote. Keep this tab open during the lesson.</p></div>
       <div class="link-row">
         <input id="linkOut" readonly aria-label="Student link">
         <button class="btn primary" id="copyBtn" type="button">Copy</button>
@@ -498,8 +532,8 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
-// Results are only kept while a task is running: removed on Clear, or automatically 12 hours after the class started.
-const KEEP_MS = 12 * 60 * 60 * 1000;
+// Results are only kept while a task is running: removed on Clear, or automatically 24 hours after the class started.
+const KEEP_MS = 24 * 60 * 60 * 1000;
 function purgeExpired() {
   let removedCurrent = false;
   try {
@@ -576,7 +610,7 @@ const nameKey = n => String(n || "").trim().replace(/\s+/g, " ").toLowerCase();
 const pctNum = v => (typeof v === "number" ? Math.round(v * 100) : null);
 const band = p => (p === null ? "" : p >= 76 ? "g" : p >= 50 ? "o" : "r");
 const timeStr = ms => { try { return new Date(ms).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } };
-const dateStr = ms => { const d = new Date(ms); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const dateStr = ms => { const d = new Date(ms); return String(d.getDate()).padStart(2, "0") + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + d.getFullYear(); };
 
 function studentLink() {
   const base = (location.origin && location.origin !== "null" ? location.origin + location.pathname : location.href.split(/[?#]/)[0]);
@@ -683,6 +717,7 @@ function onStudentData(conn, d) {
   row.name = name;
   (Array.isArray(d.parts) ? d.parts : []).slice(0, 6).forEach((v, i) => { if (typeof v === "number" && v >= 0 && v <= 1) row.parts[i] = v; });
   if (typeof d.overall === "number" && d.overall >= 0 && d.overall <= 1) row.overall = d.overall;
+  if (d.finished && d.endedEarly) row.endedEarly = true;
   if (d.finished) { row.finished = true; if (!row.submittedAt) row.submittedAt = typeof d.submittedAt === "number" ? d.submittedAt : now; }
   row.updated = now;
   saveTS(); renderTable();
@@ -695,7 +730,7 @@ function sortKey(r, col) {
   if (col === 0) return r.name.toLowerCase();
   if (col >= 1 && col <= 6) return pctNum(r.parts[col - 1]);
   if (col === 7) return pctNum(r.overall);
-  if (col === 8) return r.finished ? 1 : 0;
+  if (col === 8) return r.finished ? (r.endedEarly ? 1 : 2) : 0;
   if (col === 9) return r.submittedAt || null;
   return null;
 }
@@ -737,10 +772,11 @@ function renderTable() {
   const body = el("tbody");
   rows.forEach(r => {
     const tr = el("tr", {}, [el("td", { class: "name", text: r.name })]);
-    r.parts.forEach(v => { const p = pctNum(v); tr.appendChild(el("td", { class: "pc " + band(p), text: p === null ? "" : p + "%" })); });
+    const nd = r.finished && r.endedEarly; // ended early: parts never checked are "not done"
+    r.parts.forEach(v => { const p = pctNum(v); tr.appendChild(el("td", { class: "pc " + (p === null && nd ? "nd" : band(p)), text: p === null ? (nd ? "not done" : "") : p + "%" })); });
     const o = pctNum(r.overall);
-    tr.appendChild(el("td", { class: "pc " + band(o), text: o === null ? "" : o + "%" }));
-    tr.appendChild(el("td", { class: "status" + (r.finished ? " fin" : ""), text: r.finished ? "✓ finished" : "in progress" }));
+    tr.appendChild(el("td", { class: "pc " + (o === null && nd ? "nd" : band(o)), text: o === null ? (nd ? "not done" : "") : o + "%" }));
+    tr.appendChild(el("td", { class: "status" + (nd ? " ended" : r.finished ? " fin" : ""), text: nd ? "Ended early" : r.finished ? "✓ finished" : "in progress" }));
     tr.appendChild(el("td", { text: r.submittedAt ? timeStr(r.submittedAt) : "" }));
     body.appendChild(tr);
   });
@@ -756,9 +792,10 @@ $("dlBtn").addEventListener("click", () => {
   const header = ["Name", "Class"].concat(PART_NAMES.map((n, i) => "Part " + (i + 1) + " " + n + " (%)"), ["Overall (%)", "Status", "Time submitted"]);
   const lines = [header.map(q).join(",")];
   rows.forEach(r => {
-    const cells = [r.name, TS.cls].concat(r.parts.map(v => { const p = pctNum(v); return p === null ? "" : p; }));
+    const nd = r.finished && r.endedEarly;
+    const cells = [r.name, TS.cls].concat(r.parts.map(v => { const p = pctNum(v); return p === null ? (nd ? "not done" : "") : p; }));
     const o = pctNum(r.overall);
-    cells.push(o === null ? "" : o, r.finished ? "finished" : "in progress", r.submittedAt ? timeStr(r.submittedAt) : "");
+    cells.push(o === null ? (nd ? "not done" : "") : o, nd ? "Ended early" : r.finished ? "finished" : "in progress", r.submittedAt ? timeStr(r.submittedAt) : "");
     lines.push(cells.map(q).join(","));
   });
   const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -808,6 +845,7 @@ function svgPoint(svg, cx, cy) { const pt = svg.createSVGPoint(); pt.x = cx; pt.
 function fbBox(html, extra) { const d = el("div", { class: "fb", html: '<div><b class="fb-h">Not quite.</b> ' + html + "</div>" }); if (extra) d.appendChild(extra); return d; }
 
 /* ---------- State ---------- */
+let endedEarly = false;
 let started = false, submitted = false, startTime = 0, endTime = 0, sel = null;
 const checked = {}; // part number -> true once Check answers is pressed
 const isLocked = p => submitted || !!checked[p];
@@ -1111,9 +1149,9 @@ function probGroup(hostId, qId, part, list) {
   const host = document.getElementById(hostId); const marks = [];
   list.forEach(p => {
     const id = "in-" + p.id, g = gcd(p.n, p.d), sn = p.n / g, sd = p.d / g;
-    const i = el("input", { class: "box frac", id, autocomplete: "off", placeholder: "answer", "aria-label": T(p.label) + " answer" });
+    const i = el("input", { class: "box frac", id, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "next", placeholder: "answer", "aria-label": T(p.label) + " answer" });
     const canSimp = g > 1; // only fractions that can be simplified get a second box
-    const s = canSimp ? el("input", { class: "box frac", id: id + "-s", autocomplete: "off", placeholder: "simplified", "aria-label": T(p.label) + " simplified" }) : null;
+    const s = canSimp ? el("input", { class: "box frac", id: id + "-s", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "next", placeholder: "simplified", "aria-label": T(p.label) + " simplified" }) : null;
     const row = [el("span", { class: "sn", html: N(p.label) + " =" }), i];
     if (canSimp) row.push(el("span", { class: "eq", text: "=" }), s);
     const wrap = el("div", { class: "prob-item" }, [el("label", { class: "prob", for: id }, row)]);
@@ -1221,12 +1259,12 @@ function updateNav() {
   renderSteps();
   if (!/^[1-6]$/.test(cur)) return;
   const p = +cur, done = partItems(p).every(q => q.answered());
-  $("prevBtn").disabled = p === 1;
-  $("checkBtn").hidden = !!checked[p];
+  $("prevBtn").disabled = endedEarly ? ![1, 2, 3, 4, 5, 6].some(q => q < p && checked[q]) : p === 1;
+  $("checkBtn").hidden = !!checked[p] || submitted;
   $("checkBtn").disabled = false;
   if (missingOn[p] && !checked[p]) showMissing(p);
   $("nextBtn").disabled = !checked[p];
-  $("nextBtn").textContent = p === 6 ? "Go to submit page" : "Next part";
+  $("nextBtn").textContent = endedEarly ? ([1, 2, 3, 4, 5, 6].some(q => q > p && checked[q]) ? "Next part" : "Back to my scores") : p === 6 ? "Go to submit page" : "Next part";
   $("navHint").textContent = checked[p] ? "" : done ? "Press Check answers to see how you went." : missingOn[p] ? "You missed some answers. Fill in the boxes flashing orange, then press Check answers again." : "Answer every question in this part, then press Check answers.";
 }
 function renderSteps() {
@@ -1234,19 +1272,26 @@ function renderSteps() {
   const f = frontier();
   for (let i = 1; i <= 6; i++) {
     const b = el("button", { class: "step" + (cur === String(i) ? " cur" : checked[i] ? " done" : ""), type: "button", text: i, "aria-label": "Part " + i + ": " + PART_NAMES[i - 1] });
-    b.disabled = i > f;
+    b.disabled = endedEarly ? !checked[i] : i > f;
     b.addEventListener("click", () => show(String(i)));
     st.appendChild(b);
   }
-  if (allChecked()) { const b = el("button", { class: "step" + (cur === "review" ? " cur" : ""), type: "button", text: "✓", "aria-label": "Scores and submit" }); b.addEventListener("click", () => show("review")); st.appendChild(b); }
+  if (allChecked() || endedEarly) { const b = el("button", { class: "step" + (cur === "review" ? " cur" : ""), type: "button", text: "✓", "aria-label": "Scores and submit" }); b.addEventListener("click", () => show("review")); st.appendChild(b); }
 }
 if (MODE === "student") {
   document.addEventListener("input", () => { if (started) updateNav(); });
   document.addEventListener("pointerup", () => { if (started) setTimeout(updateNav, 0); });
   document.addEventListener("click", () => { if (started) setTimeout(updateNav, 0); });
 }
-$("prevBtn").addEventListener("click", () => show(String(+cur - 1)));
-$("nextBtn").addEventListener("click", () => { if (checked[+cur]) show(cur === "6" ? "review" : String(+cur + 1)); });
+$("prevBtn").addEventListener("click", () => {
+  if (endedEarly) { const b = [1, 2, 3, 4, 5, 6].filter(p => p < +cur && checked[p]).pop(); if (b) show(String(b)); return; }
+  show(String(+cur - 1));
+});
+$("nextBtn").addEventListener("click", () => {
+  if (!checked[+cur]) return;
+  if (endedEarly) { const n = [1, 2, 3, 4, 5, 6].find(p => p > +cur && checked[p]); show(n ? String(n) : "review"); return; }
+  show(cur === "6" ? "review" : String(+cur + 1));
+});
 $("revBack").addEventListener("click", () => show("6"));
 
 /* ---------- Check answers ---------- */
@@ -1305,7 +1350,7 @@ $("startBtn").addEventListener("click", () => {
   started = true; startTime = Date.now();
   $("who").textContent = $("fn").value.trim() + " · " + studentClass();
   ["fn", "cl"].forEach(id => $(id).disabled = true);
-  $("top").hidden = false; show("1"); tick(); setInterval(tick, 1000);
+  $("top").hidden = false; $("endBtn").hidden = false; show("1"); tick(); setInterval(tick, 1000);
   sendLive(); // name goes to the teacher's screen
 });
 function elapsed() { const s = Math.floor(((submitted ? endTime : Date.now()) - startTime) / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
@@ -1320,16 +1365,19 @@ window.addEventListener("beforeunload", e => {
 });
 
 /* ---------- Scores + submit ---------- */
-function totals() { let s = 0, m = 0; for (let p = 1; p <= 6; p++) { const [a, b] = partScore(p); s += a; m += b; } return [s, m]; }
+// Ending early: only checked parts count; parts never checked are "not done".
+const countedParts = () => [1, 2, 3, 4, 5, 6].filter(p => !endedEarly || checked[p]);
+function totals() { let s = 0, m = 0; countedParts().forEach(p => { const [a, b] = partScore(p); s += a; m += b; }); return [s, m]; }
 function buildReview() {
   const t = $("scoreTable"); t.replaceChildren();
   t.appendChild(el("tr", {}, [el("th", { text: "Part" }), el("th", { text: "Score", style: "text-align:right" }), el("th", { text: "Percent", style: "text-align:right" })]));
   for (let p = 1; p <= 6; p++) {
+    if (endedEarly && !checked[p]) { t.appendChild(el("tr", {}, [el("td", { text: p + ". " + PART_NAMES[p - 1] }), el("td", { class: "n", text: "not done" }), el("td", { class: "n", text: "not done" })])); continue; }
     const [s, m] = partScore(p);
     t.appendChild(el("tr", {}, [el("td", { text: p + ". " + PART_NAMES[p - 1] }), el("td", { class: "n", text: s + "/" + m }), el("td", { class: "n", text: pct(s, m) })]));
   }
   const [s, m] = totals();
-  t.appendChild(el("tr", { class: "total" }, [el("td", { text: "Total" }), el("td", { class: "n", text: s + "/" + m }), el("td", { class: "n", text: pct(s, m) })]));
+  t.appendChild(el("tr", { class: "total" }, [el("td", { text: "Total" }), el("td", { class: "n", text: m ? s + "/" + m : "not done" }), el("td", { class: "n", text: m ? pct(s, m) : "not done" })]));
 }
 $("submitBtn").addEventListener("click", () => {
   if (submitted || !allChecked()) return;
@@ -1337,6 +1385,25 @@ $("submitBtn").addEventListener("click", () => {
   $("submitBtn").disabled = true; $("submitBtn").textContent = "Submitted"; $("revBack").hidden = true;
   $("revEyebrow").textContent = "Submitted"; $("revTitle").textContent = "Well done, " + $("fn").value.trim();
   $("revSub").textContent = "Time taken: " + elapsed() + ". You can tap a part number at the top to look back at your feedback.";
+  $("endBtn").hidden = true; $("endConfirm").hidden = true;
+  sendLive();
+});
+
+/* ---------- End my task early ---------- */
+$("endBtn").addEventListener("click", () => { if (!submitted) { $("endConfirm").hidden = false; $("endNo").focus(); } });
+$("endNo").addEventListener("click", () => { $("endConfirm").hidden = true; $("endBtn").focus(); });
+$("endYes").addEventListener("click", () => {
+  $("endConfirm").hidden = true;
+  if (submitted) return;
+  endedEarly = true; submitted = true; endTime = Date.now(); tick();
+  clearSel();
+  document.querySelectorAll("#app input.box").forEach(i => i.readOnly = true);
+  document.querySelectorAll("#app .missing").forEach(e => e.classList.remove("missing"));
+  $("endBtn").hidden = true;
+  $("submitBtn").hidden = true; $("revBack").hidden = true;
+  $("revEyebrow").textContent = "Task ended"; $("revTitle").textContent = "Well done, " + $("fn").value.trim();
+  $("revSub").textContent = "Time taken: " + elapsed() + ". Your scores have been sent to your teacher. Parts you didn't check show as not done." + ([1, 2, 3, 4, 5, 6].some(p => checked[p]) ? " You can tap a part number at the top to look back at your feedback." : "");
+  show("review");
   sendLive();
 });
 
@@ -1356,8 +1423,8 @@ function progressPayload() {
   const r4 = x => Math.round(x * 10000) / 10000;
   const parts = [1, 2, 3, 4, 5, 6].map(p => { if (!checked[p]) return null; const [s, m] = partScore(p); return r4(s / m); });
   let overall = null;
-  if (submitted) { const [s, m] = totals(); overall = r4(s / m); }
-  return { type: "progress", room: ROOM, id: attemptId, device: deviceId, seq: ++seq, name: $("fn").value.trim(), cls: studentClass(), parts, overall, finished: submitted, submittedAt: submitted ? endTime : null, acked: false };
+  if (submitted) { const [s, m] = totals(); overall = m ? r4(s / m) : null; }
+  return { type: "progress", room: ROOM, id: attemptId, device: deviceId, seq: ++seq, name: $("fn").value.trim(), cls: studentClass(), parts, overall, finished: submitted, endedEarly, submittedAt: submitted ? endTime : null, acked: false };
 }
 function allSent() { const o = store.get(OUTBOX); return !o || o.acked; }
 function sendLive() {
