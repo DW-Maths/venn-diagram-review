@@ -58,6 +58,7 @@ p{margin:0}
 .btn.end-btn{padding:8px 14px;font-size:.88rem;border-radius:10px;min-height:44px;line-height:1.2}
 .end-confirm{max-width:1240px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px));display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--line)}
 .end-confirm p{margin:0}
+.retake-confirm{border:1px solid var(--line);border-radius:12px;margin-top:14px;padding:12px 14px;justify-content:space-between}
 .end-btns{display:flex;gap:10px}
 .end-btns .btn{min-height:44px;padding:8px 18px}
 @media (max-width:560px){.who{flex:1 1 70px}.live-stat{min-width:0;max-width:62%;overflow:hidden;text-overflow:ellipsis}.tr-end{width:100%;justify-content:space-between}.btn.end-btn{font-size:.82rem;padding:6px 10px}}
@@ -204,6 +205,12 @@ table.scores th{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;c
 table.scores td.n{text-align:right;font-weight:600;white-space:nowrap}
 table.scores tr.total td{border-bottom:0;border-top:2px solid var(--ink);font-family:var(--f-display);font-weight:800;font-size:1.25rem}
 .scores-wrap{overflow-x:auto}
+@media (max-width:560px){
+  table.scores th,table.scores td{padding:9px 5px}
+  table.scores th{font-size:.68rem;letter-spacing:.04em}
+  table.scores td.n{white-space:normal;font-size:.92rem}
+  table.scores tr.total td{font-size:1.05rem}
+}
 .ex{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 .ex code{font:600 1.05rem var(--f-body);background:var(--surface);border:1.5px solid var(--line);border-radius:8px;padding:3px 10px}
 
@@ -256,6 +263,7 @@ td.pc.r{background:var(--band-r);color:var(--band-r-ink)}
 td.status{white-space:nowrap}
 td.status.fin{color:var(--ok);font-weight:600}
 td.status.ended{color:var(--warn);font-weight:600}
+td.status.retake{color:var(--accent);font-weight:600}
 td.pc.nd{color:var(--muted);font-style:italic;font-size:.9em}
 .empty{color:var(--muted);text-align:center;padding:26px 8px}
 .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
@@ -371,7 +379,6 @@ td.pc.nd{color:var(--muted);font-style:italic;font-size:.9em}
       </ul>
       <div class="key">Remember: <span class="sn">∪</span> means OR, <span class="sn">∩</span> means AND, and a line over a set means NOT, so <span class="sn"><span class="ov">A</span></span> means "not A". Write probabilities as fractions, for example <b>3/20</b>.</div>
       <div class="key"><b>Simplify your fractions.</b> When an answer can be simplified, there is a second box. Write your answer in the first box, then write it in simplest form in the second box. Example: <b>6/8</b> = <b>3/4</b>.</div>
-      <p class="save wait" id="doneMsg" role="status" hidden>You have already finished this task on this device, so your teacher already has your results.</p>
       <div class="nav"><span></span><button class="btn primary" id="startBtn" disabled>Start the task</button></div>
     </div>
   </section>
@@ -491,7 +498,12 @@ td.pc.nd{color:var(--muted);font-style:italic;font-size:.9em}
         <p class="muted" id="revSub">Here are your scores. Press Submit to send them to your teacher.</p></div>
       <div class="scores-wrap"><table class="scores" id="scoreTable"></table></div>
       <div class="save" id="saveStatus" role="status" hidden></div>
-      <div class="nav"><button class="btn" id="revBack">Back to Part 6</button><span style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn primary" id="submitBtn">Submit</button></span></div>
+      <div class="nav"><button class="btn" id="revBack">Back to Part 6</button><span style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn primary" id="submitBtn">Submit</button><button class="btn" id="retakeBtn" type="button" hidden>Try the task again</button></span></div>
+      <p class="muted" id="retakeHint" hidden>You can try again once your scores have reached your teacher.</p>
+      <div class="end-confirm retake-confirm" id="retakeConfirm" role="alertdialog" aria-labelledby="retakeQ" hidden>
+        <p id="retakeQ"><strong>Are you sure? Your answers will be cleared and you'll start from Part 1.</strong></p>
+        <div class="end-btns"><button class="btn" id="retakeNo" type="button">Keep my scores</button><button class="btn primary" id="retakeYes" type="button">Yes</button></div>
+      </div>
     </div>
   </section>
 
@@ -760,12 +772,17 @@ function onStudentData(conn, d) {
   const now = Date.now();
   let row = TS.rows[key];
   if (!row) row = TS.rows[key] = { name, parts: [null, null, null, null, null, null], overall: null, finished: false, joined: now, submittedAt: null };
-  // Retakes on the same device with the same name: the first submission counts.
-  // Before submitting, a new attempt replaces the old one; once submitted (or ended early), the row is locked.
+  // Retakes (unlimited) on the same device with the same name: the row shows the latest finished attempt.
+  // Before a first submission, a new attempt simply replaces the old one.
+  // After submitting (or ending early), the old scores stay, marked "Retaking", until the retake is finished.
   const attempt = String(d.id || "");
   if (row.attempt && attempt && attempt !== row.attempt) {
-    if (row.finished) { try { conn.send({ type: "ack", id: d.id, seq: d.seq }); } catch (e) {} return; }
-    row.parts = [null, null, null, null, null, null]; row.overall = null; row.endedEarly = false; row.submittedAt = null;
+    if (row.finished && !d.finished) {
+      row.retaking = true; row.updated = now; saveTS(); renderTable();
+      try { conn.send({ type: "ack", id: d.id, seq: d.seq }); } catch (e) {}
+      return;
+    }
+    row.parts = [null, null, null, null, null, null]; row.overall = null; row.endedEarly = false; row.submittedAt = null; row.finished = false; row.retaking = false;
   }
   if (attempt) row.attempt = attempt;
   row.name = name;
@@ -784,7 +801,7 @@ function sortKey(r, col) {
   if (col === 0) return r.name.toLowerCase();
   if (col >= 1 && col <= 6) return pctNum(r.parts[col - 1]);
   if (col === 7) return pctNum(r.overall);
-  if (col === 8) return r.finished ? (r.endedEarly ? 1 : 2) : 0;
+  if (col === 8) return r.finished ? (r.retaking ? 1 : r.endedEarly ? 2 : 3) : 0;
   if (col === 9) return r.submittedAt || null;
   return null;
 }
@@ -830,7 +847,7 @@ function renderTable() {
     r.parts.forEach(v => { const p = pctNum(v); tr.appendChild(el("td", { class: "pc " + (p === null && nd ? "nd" : band(p)), text: p === null ? (nd ? "not done" : "") : p + "%" })); });
     const o = pctNum(r.overall);
     tr.appendChild(el("td", { class: "pc " + (o === null && nd ? "nd" : band(o)), text: o === null ? (nd ? "not done" : "") : o + "%" }));
-    tr.appendChild(el("td", { class: "status" + (nd ? " ended" : r.finished ? " fin" : ""), text: nd ? "Ended early" : r.finished ? "✓ finished" : "in progress" }));
+    tr.appendChild(el("td", { class: "status" + (r.retaking ? " retake" : nd ? " ended" : r.finished ? " fin" : ""), text: r.retaking ? "Retaking" : nd ? "Ended early" : r.finished ? "✓ finished" : "in progress" }));
     tr.appendChild(el("td", { text: r.submittedAt ? timeStr(r.submittedAt) : "" }));
     body.appendChild(tr);
   });
@@ -849,7 +866,7 @@ $("dlBtn").addEventListener("click", () => {
     const nd = r.finished && r.endedEarly;
     const cells = [r.name, TS.cls].concat(r.parts.map(v => { const p = pctNum(v); return p === null ? (nd ? "not done" : "") : p; }));
     const o = pctNum(r.overall);
-    cells.push(o === null ? (nd ? "not done" : "") : o, nd ? "Ended early" : r.finished ? "finished" : "in progress", r.submittedAt ? timeStr(r.submittedAt) : "");
+    cells.push(o === null ? (nd ? "not done" : "") : o, r.retaking ? "Retaking" : nd ? "Ended early" : r.finished ? "finished" : "in progress", r.submittedAt ? timeStr(r.submittedAt) : "");
     lines.push(cells.map(q).join(","));
   });
   const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -1406,14 +1423,10 @@ $("checkBtn").addEventListener("click", () => {
 /* ---------- Start ---------- */
 const studentClass = () => LINK_CLASS || $("cl").value.trim();
 const nameOK = () => $("fn").value.trim() && studentClass();
-["fn", "cl"].forEach(id => $(id).addEventListener("input", () => { $("startBtn").disabled = !nameOK(); $("doneMsg").hidden = true; }));
+["fn", "cl"].forEach(id => $(id).addEventListener("input", () => $("startBtn").disabled = !nameOK()));
 $("nameForm").addEventListener("submit", e => { e.preventDefault(); if (nameOK()) $("startBtn").click(); });
 $("startBtn").addEventListener("click", () => {
   if (!nameOK()) return;
-  // First submission counts: the same name on this device can't start the task again after finishing.
-  const prev = store.get(OUTBOX);
-  if (prev && prev.finished && nameKey(prev.name) === nameKey($("fn").value)) { $("doneMsg").hidden = false; return; }
-  $("doneMsg").hidden = true;
   started = true; startTime = Date.now();
   $("who").textContent = $("fn").value.trim() + " · " + studentClass();
   ["fn", "cl"].forEach(id => $(id).disabled = true);
@@ -1453,7 +1466,8 @@ $("submitBtn").addEventListener("click", () => {
   $("revEyebrow").textContent = "Submitted"; $("revTitle").textContent = "Well done, " + $("fn").value.trim();
   $("revSub").textContent = "Time taken: " + elapsed() + ". You can tap a part number at the top to look back at your feedback.";
   $("endBtn").hidden = true; $("endConfirm").hidden = true;
-  sendLive();
+  $("submitBtn").hidden = true; $("retakeBtn").hidden = false;
+  sendLive(); updateRetake();
 });
 
 /* ---------- End my task early ---------- */
@@ -1469,9 +1483,28 @@ $("endYes").addEventListener("click", () => {
   $("endBtn").hidden = true;
   $("submitBtn").hidden = true; $("revBack").hidden = true;
   $("revEyebrow").textContent = "Task ended"; $("revTitle").textContent = "Well done, " + $("fn").value.trim();
-  $("revSub").textContent = "Time taken: " + elapsed() + ". Your scores have been sent to your teacher. Parts you didn't check show as not done." + ([1, 2, 3, 4, 5, 6].some(p => checked[p]) ? " You can tap a part number at the top to look back at your feedback." : "");
+  $("revSub").textContent = "Time taken: " + elapsed() + ". Your scores are sent to your teacher (see the message below). Parts you didn't check show as not done." + ([1, 2, 3, 4, 5, 6].some(p => checked[p]) ? " You can tap a part number at the top to look back at your feedback." : "");
   show("review");
-  sendLive();
+  $("retakeBtn").hidden = false;
+  sendLive(); updateRetake();
+});
+
+/* ---------- Try the task again (unlimited retakes) ---------- */
+// Starts a fresh attempt with the same name and class. Allowed once the finished scores have reached the teacher,
+// so a result is never lost; the teacher's screen keeps the latest finished attempt.
+const RETAKE_KEY = TASK_SLUG + ":retake";
+function updateRetake() {
+  if (!submitted) return;
+  const ok = allSent() && liveLibReady();
+  $("retakeBtn").disabled = !ok; $("retakeHint").hidden = ok;
+  if (!ok) $("retakeConfirm").hidden = true;
+}
+$("retakeBtn").addEventListener("click", () => { if (!submitted || !allSent()) return; $("retakeConfirm").hidden = false; $("retakeNo").focus(); });
+$("retakeNo").addEventListener("click", () => { $("retakeConfirm").hidden = true; $("retakeBtn").focus(); });
+$("retakeYes").addEventListener("click", () => {
+  if (!submitted || !allSent()) return;
+  try { sessionStorage.setItem(RETAKE_KEY, JSON.stringify({ name: $("fn").value.trim(), cls: studentClass(), room: ROOM })); } catch (e) {}
+  location.reload();
 });
 
 /* =====================================================================
@@ -1579,6 +1612,7 @@ function updateSendStatus() {
     const s = $("saveStatus"); s.hidden = false;
     if (sent && liveLibReady()) { s.className = "save ok"; s.textContent = "Sent to your teacher ✓"; }
     else { s.className = "save wait"; s.textContent = "Waiting for your teacher's screen. Keep this page open and your results will send automatically."; }
+    updateRetake();
   }
 }
 
@@ -1594,6 +1628,14 @@ if (MODE === "teacher") {
   purgeExpired();
   const leftover = store.get(OUTBOX);
   if (leftover && !leftover.acked) { outboxMem = leftover; ensureConnection(); }
+  // Coming back from "Try the task again": same name and class, straight into Part 1.
+  let again = null;
+  try { again = JSON.parse(sessionStorage.getItem(RETAKE_KEY) || "null"); sessionStorage.removeItem(RETAKE_KEY); } catch (e) {}
+  if (again && again.room === ROOM && again.name) {
+    $("fn").value = again.name;
+    if (!LINK_CLASS && again.cls) $("cl").value = again.cls;
+    if (nameOK()) { $("startBtn").disabled = false; $("startBtn").click(); }
+  }
 }
 </script>
 </body>
