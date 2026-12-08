@@ -371,6 +371,7 @@ td.pc.nd{color:var(--muted);font-style:italic;font-size:.9em}
       </ul>
       <div class="key">Remember: <span class="sn">∪</span> means OR, <span class="sn">∩</span> means AND, and a line over a set means NOT, so <span class="sn"><span class="ov">A</span></span> means "not A". Write probabilities as fractions, for example <b>3/20</b>.</div>
       <div class="key"><b>Simplify your fractions.</b> When an answer can be simplified, there is a second box. Write your answer in the first box, then write it in simplest form in the second box. Example: <b>6/8</b> = <b>3/4</b>.</div>
+      <p class="save wait" id="doneMsg" role="status" hidden>You have already finished this task on this device, so your teacher already has your results.</p>
       <div class="nav"><span></span><button class="btn primary" id="startBtn" disabled>Start the task</button></div>
     </div>
   </section>
@@ -386,7 +387,7 @@ td.pc.nd{color:var(--muted);font-style:italic;font-size:.9em}
       </div>
       <div class="q" id="q1e">
         <div class="q-top"><span class="q-num">2</span><span>Drag each card onto the diagram it describes. Two cards are not needed.</span><span class="q-mark"></span></div>
-        <p class="tip">On a tablet you can also tap a card, then tap the box under a diagram.</p>
+        <p class="tip">On a phone or tablet, you can also tap a card, then tap the box under a diagram.</p>
         <div class="tray" id="cardTray"></div>
         <div class="match-grid" id="matchGrid"></div>
       </div>
@@ -469,7 +470,7 @@ td.pc.nd{color:var(--muted);font-style:italic;font-size:.9em}
   <section id="s-6" class="screen" hidden>
     <div class="panel">
       <div class="panel-head"><span class="eyebrow">Part 6 of 6</span><h2>Conditional probability</h2></div>
-      <div class="key"><span class="sn">Pr(A given it is in B)</span> = <span class="sn">n(A ∩ B) ÷ n(B)</span>. Only look at the students in <span class="sn">B</span>. That total is your denominator.</div>
+      <div class="key"><span class="sn">Pr(A given B)</span> = <span class="sn">n(A ∩ B) ÷ n(B)</span>. Only look at the students in <span class="sn">B</span>. That total is your denominator.</div>
       <div class="q" id="q6a">
         <div class="q-top"><span class="q-num">9</span><span>Use the Venn diagram from Part 3.</span><span class="q-mark"></span></div>
         <div class="pair"><div id="venn6" style="flex:0 1 300px"></div><div class="prob-list" id="probs6a" style="flex:1 1 260px"></div></div>
@@ -606,7 +607,7 @@ const teacherPeerId = room => TASK_SLUG + "-" + room;
 
 /* ---------- Notation: "~A" is A with a line over it, "~(A ∪ B)" puts the line over the whole bracket ---------- */
 const N = s => s.replace(/~\(([^)]*)\)/g, '<span class="ov">$1</span>').replace(/~([AB])/g, '<span class="ov">$1</span>');
-const T = s => s.replace(/~\(([^)]*)\)/g, "not($1)").replace(/~([AB])/g, "$1̅").replace(/ /g, "");
+const T = s => s.replace(/~\(([^)]*)\)/g, "not($1)").replace(/~([AB])/g, "$1̅").replace(/ ?([∪∩]) ?/g, "$1");
 
 /* ---------- Geometry ---------- */
 const NS = "http://www.w3.org/2000/svg";
@@ -759,6 +760,14 @@ function onStudentData(conn, d) {
   const now = Date.now();
   let row = TS.rows[key];
   if (!row) row = TS.rows[key] = { name, parts: [null, null, null, null, null, null], overall: null, finished: false, joined: now, submittedAt: null };
+  // Retakes on the same device with the same name: the first submission counts.
+  // Before submitting, a new attempt replaces the old one; once submitted (or ended early), the row is locked.
+  const attempt = String(d.id || "");
+  if (row.attempt && attempt && attempt !== row.attempt) {
+    if (row.finished) { try { conn.send({ type: "ack", id: d.id, seq: d.seq }); } catch (e) {} return; }
+    row.parts = [null, null, null, null, null, null]; row.overall = null; row.endedEarly = false; row.submittedAt = null;
+  }
+  if (attempt) row.attempt = attempt;
   row.name = name;
   (Array.isArray(d.parts) ? d.parts : []).slice(0, 6).forEach((v, i) => { if (typeof v === "number" && v >= 0 && v <= 1) row.parts[i] = v; });
   if (typeof d.overall === "number" && d.overall >= 0 && d.overall <= 1) row.overall = d.overall;
@@ -942,7 +951,7 @@ function fracOK(input, num, den) {
   if (!p) return false;
   return p.exact ? Math.abs(p.v - t) < 1e-9 : Math.abs(p.v - t) <= 0.006;
 }
-const intOK = (input, n) => String(input).trim() !== "" && Number(String(input).trim()) === n;
+const intOK = (input, n) => { const v = String(input).trim(); return /^\d+$/.test(v) && Number(v) === n; };
 function setMark(qEl, score, max) {
   qEl.classList.remove("ok", "bad", "part");
   qEl.classList.add(score === max ? "ok" : score === 0 ? "bad" : "part");
@@ -1009,10 +1018,11 @@ const matchW = (() => {
   const tray = document.getElementById("cardTray"), grid = document.getElementById("matchGrid");
   const items = [];
   const slotEls = targets.map((t, i) => {
-    const s = el("div", { class: "slot", "data-slot": i });
+    const s = el("div", { class: "slot", "data-slot": i, tabindex: "0", role: "button", "aria-label": "Box under diagram " + (i + 1) });
     const item = el("div", { class: "match-item" }, [el("span", { class: "muted", text: "Diagram " + (i + 1) }), vennSVG({ shaded: t.shade }), s]);
     grid.appendChild(item); items.push(item);
     s.addEventListener("click", () => { if (!isLocked(1) && sel && sel.widget === W && slots[i] === null) place(sel.card, i); });
+    s.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target === s) { e.preventDefault(); if (!isLocked(1) && sel && sel.widget === W && slots[i] === null) place(sel.card, i); } });
     return s;
   });
   tray.addEventListener("click", e => { if (!isLocked(1) && sel && sel.widget === W && e.target === tray) place(sel.card, null); });
@@ -1080,7 +1090,14 @@ const numW = (() => {
   document.getElementById("numVenn").appendChild(svg);
   const tray = document.getElementById("numTray");
   let showMarks = false;
-  REG_ORDER.forEach(r => svg._regs[r].addEventListener("click", () => { if (!isLocked(2) && sel && sel.widget === W) { where[sel.n] = r; sel = null; render(); } }));
+  REG_ORDER.forEach(r => {
+    const p = svg._regs[r];
+    const put = () => { if (!isLocked(2) && sel && sel.widget === W) { where[sel.n] = r; sel = null; render(); } };
+    p.addEventListener("click", put);
+    // keyboard: select a number with Enter, then move to a region and press Enter to place it
+    p.setAttribute("tabindex", "0"); p.setAttribute("role", "button"); p.setAttribute("aria-label", "Place the chosen number in " + REG_WORDS[r]);
+    p.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); put(); } });
+  });
   tray.addEventListener("click", e => { if (!isLocked(2) && sel && sel.widget === W && e.target === tray) { where[sel.n] = null; sel = null; render(); } });
   const handlers = n => ({
     part: 2,
@@ -1132,7 +1149,8 @@ function inputVenn(host, fbHost, idp, correct, part, header, qId, fbHtml, names)
   const wrap = el("div", { class: "venn-in" }); wrap.appendChild(vennSVG({ names }));
   const ins = {};
   REG_ORDER.forEach(r => {
-    const i = el("input", { class: "box", id: idp + "-" + r, inputmode: "numeric", autocomplete: "off", "aria-label": REG_NAME[r] });
+    const lbl = names ? { a: names[0] + " only", ab: "Both", b: names[1] + " only", o: "Neither" }[r] : REG_NAME[r];
+    const i = el("input", { class: "box", id: idp + "-" + r, inputmode: "numeric", autocomplete: "off", "aria-label": lbl });
     i.style.left = INPUT_POS[r][0] + "%"; i.style.top = INPUT_POS[r][1] + "%";
     ins[r] = i; wrap.appendChild(i);
   });
@@ -1274,13 +1292,13 @@ probGroup("probs5", "q5", 5, [
 /* Part 6 */
 document.getElementById("venn6").appendChild(vennSVG({ counts: V3 }));
 probGroup("probs6a", "q6a", 6, [
-  { id: "6a", label: "Pr(A given it is in B)", header: "Q9a Pr(A given B) Venn", n: 4, d: 9, fb: "Only look at circle B: 4 + 5 = 9 students. Of those, 4 are also in A." },
-  { id: "6b", label: "Pr(B given it is in A)", header: "Q9b Pr(B given A) Venn", n: 4, d: 10, fb: "Only look at circle A: 6 + 4 = 10 students. Of those, 4 are also in B." }
+  { id: "6a", label: "Pr(A given B)", header: "Q9a Pr(A given B) Venn", n: 4, d: 9, fb: "Only look at circle B: 4 + 5 = 9 students. Of those, 4 are also in A." },
+  { id: "6b", label: "Pr(B given A)", header: "Q9b Pr(B given A) Venn", n: 4, d: 10, fb: "Only look at circle A: 6 + 4 = 10 students. Of those, 4 are also in B." }
 ]);
 twTable(document.getElementById("tw6"), "t6", T5, "all");
 probGroup("probs6b", "q6b", 6, [
-  { id: "6c", label: "Pr(A given it is in B)", header: "Q10a Pr(A given B) table", n: 9, d: 20, fb: "Only look at row B: its total is 20. Of those, 9 are in column A." },
-  { id: "6d", label: "Pr(~B given it is in ~A)", header: "Q10b Pr(B̅ given A̅) table", n: 16, d: 27, fb: "Only look at column <span class='ov'>A</span>: its total is 27. Of those, 16 are in row <span class='ov'>B</span>." }
+  { id: "6c", label: "Pr(A given B)", header: "Q10a Pr(A given B) table", n: 9, d: 20, fb: "Only look at row B: its total is 20. Of those, 9 are in column A." },
+  { id: "6d", label: "Pr(~B given ~A)", header: "Q10b Pr(B̅ given A̅) table", n: 16, d: 27, fb: "Only look at column <span class='ov'>A</span>: its total is 27. Of those, 16 are in row <span class='ov'>B</span>." }
 ]);
 
 /* ---------- Navigation ---------- */
@@ -1310,7 +1328,7 @@ function updateNav() {
   if (missingOn[p] && !checked[p]) showMissing(p);
   $("nextBtn").disabled = !checked[p];
   $("nextBtn").textContent = endedEarly ? ([1, 2, 3, 4, 5, 6].some(q => q > p && checked[q]) ? "Next part" : "Back to my scores") : p === 6 ? "Go to submit page" : "Next part";
-  $("navHint").textContent = checked[p] ? "" : done ? "Press Check answers to see how you went." : missingOn[p] ? "You missed some answers. Fill in the boxes flashing orange, then press Check answers again." : "Answer every question in this part, then press Check answers.";
+  $("navHint").textContent = checked[p] ? "" : done ? "Press Check answers to see how you went." : missingOn[p] ? "You missed some answers. Finish the items flashing orange, then press Check answers again." : "Answer every question in this part, then press Check answers.";
 }
 function renderSteps() {
   const st = $("steps"); st.replaceChildren();
@@ -1377,7 +1395,7 @@ $("checkBtn").addEventListener("click", () => {
   const [s, m] = partScore(p);
   const r = $("res-" + p);
   r.className = "part-result " + (s === m ? "good" : "mixed");
-  r.innerHTML = `<strong>Part ${p}: ${s}/${m} (${pct(s, m)})</strong><span>${s === m ? "All correct. Well done!" : "Read the feedback in the red boxes above, then go to the next part."}</span>`;
+  r.innerHTML = `<strong>Part ${p}: ${s}/${m} (${pct(s, m)})</strong><span>${s === m ? "All correct. Well done!" : "Read the feedback in the red boxes above, then go to the " + (p === 6 ? "submit page." : "next part.")}</span>`;
   r.hidden = false;
   sendLive(); // this part's score goes to the teacher's screen
   updateNav();
@@ -1388,10 +1406,14 @@ $("checkBtn").addEventListener("click", () => {
 /* ---------- Start ---------- */
 const studentClass = () => LINK_CLASS || $("cl").value.trim();
 const nameOK = () => $("fn").value.trim() && studentClass();
-["fn", "cl"].forEach(id => $(id).addEventListener("input", () => $("startBtn").disabled = !nameOK()));
+["fn", "cl"].forEach(id => $(id).addEventListener("input", () => { $("startBtn").disabled = !nameOK(); $("doneMsg").hidden = true; }));
 $("nameForm").addEventListener("submit", e => { e.preventDefault(); if (nameOK()) $("startBtn").click(); });
 $("startBtn").addEventListener("click", () => {
   if (!nameOK()) return;
+  // First submission counts: the same name on this device can't start the task again after finishing.
+  const prev = store.get(OUTBOX);
+  if (prev && prev.finished && nameKey(prev.name) === nameKey($("fn").value)) { $("doneMsg").hidden = false; return; }
+  $("doneMsg").hidden = true;
   started = true; startTime = Date.now();
   $("who").textContent = $("fn").value.trim() + " · " + studentClass();
   ["fn", "cl"].forEach(id => $(id).disabled = true);
